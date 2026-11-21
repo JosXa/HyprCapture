@@ -1044,6 +1044,13 @@ QRect logicalRectToImageRect(const QRect& logicalRect, const QRect& logicalGeome
     return QRect(QPoint(x1, y1), QSize(std::max(1, x2 - x1), std::max(1, y2 - y1))).intersected(QRect(QPoint(0, 0), imageSize));
 }
 
+QRectF logicalRectToExactImageRect(const QRect& logicalRect, const QRect& logicalGeometry, const QSize& imageSize) {
+    const double scaleX = static_cast<double>(imageSize.width()) / std::max(1, logicalGeometry.width());
+    const double scaleY = static_cast<double>(imageSize.height()) / std::max(1, logicalGeometry.height());
+    return QRectF((logicalRect.x() - logicalGeometry.x()) * scaleX, (logicalRect.y() - logicalGeometry.y()) * scaleY, logicalRect.width() * scaleX,
+                  logicalRect.height() * scaleY);
+}
+
 QRect logicalRectToOutputRect(const QRect& logicalRect, const QRect& outputLogicalGeometry, double scaleX, double scaleY) {
     if (!logicalRect.isValid() || !outputLogicalGeometry.isValid() || scaleX <= 0.0 || scaleY <= 0.0)
         return {};
@@ -2389,39 +2396,26 @@ void CaptureOverlay::paintDesktop(QPainter& painter, const QRect& target) const 
     if (!target.isValid())
         return;
 
-    if (!m_monitorArtifacts.empty()) {
-        painter.save();
-        painter.setClipRect(target);
-        painter.fillRect(target, QColor(30, 34, 38));
+    painter.save();
+    painter.setClipRect(target);
+    painter.fillRect(target, QColor(30, 34, 38));
 
-        const QRect globalTarget = localToDesktopLogicalRect(target);
-        for (const auto& artifact : m_monitorArtifacts) {
-            if (artifact.image.isNull() || !artifact.logicalGeometry.isValid())
-                continue;
+    const QRect globalTarget = localToDesktopLogicalRect(target);
+    const auto drawImageCoveringLogicalGeometry = [&](const QImage& image, const QRect& logicalGeometry) {
+        if (image.isNull() || !logicalGeometry.isValid())
+            return;
+        const QRect logicalPart = globalTarget.intersected(logicalGeometry);
+        if (logicalPart.isValid())
+            painter.drawImage(QRectF(globalToLocalRect(logicalPart)), image, logicalRectToExactImageRect(logicalPart, logicalGeometry, image.size()));
+    };
 
-            const QRect logicalPart = globalTarget.intersected(artifact.logicalGeometry);
-            if (!logicalPart.isValid())
-                continue;
-
-            const QRect source = logicalRectToImageRect(logicalPart, artifact.logicalGeometry, artifact.image.size());
-            const QRect localTarget = globalToLocalRect(logicalPart).intersected(target);
-            if (source.isValid() && localTarget.isValid())
-                painter.drawImage(localTarget, artifact.image, source);
-        }
-        painter.restore();
-        return;
+    if (m_monitorArtifacts.empty()) {
+        drawImageCoveringLogicalGeometry(m_desktopImage, m_desktopGeometry);
+    } else {
+        for (const auto& artifact : m_monitorArtifacts)
+            drawImageCoveringLogicalGeometry(artifact.image, artifact.logicalGeometry);
     }
-
-    if (m_desktopImage.isNull()) {
-        painter.fillRect(target, QColor(30, 34, 38));
-        return;
-    }
-
-    const QRect source = localToDesktopSourceRect(target);
-    if (source.isValid())
-        painter.drawImage(target, m_desktopImage, source);
-    else
-        painter.fillRect(target, QColor(30, 34, 38));
+    painter.restore();
 }
 
 void CaptureOverlay::paintEvent(QPaintEvent*) {
