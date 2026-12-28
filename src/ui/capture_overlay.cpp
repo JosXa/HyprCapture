@@ -3475,9 +3475,6 @@ void CaptureOverlay::showThumbnail(const QImage& image, const QString& path, con
     }
 
     QStringList args{"--thumbnail-window", thumbPath, "--thumbnail-timeout-ms", QString::number(m_defaults.thumbnailTimeoutMs)};
-    if (m_overlayGeometry.isValid())
-        args << "--thumbnail-screen-geometry"
-             << QStringLiteral("%1,%2,%3,%4").arg(m_overlayGeometry.x()).arg(m_overlayGeometry.y()).arg(m_overlayGeometry.width()).arg(m_overlayGeometry.height());
     if (m_defaults.save) {
         const QString deleteRoot = QString::fromStdString(hyprcapture::expandUserPath(m_defaults.saveDir).string());
         if (!deleteRoot.isEmpty())

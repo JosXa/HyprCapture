@@ -1,6 +1,7 @@
 #include "ui/result_thumbnail.hpp"
 
 #include "ui/clipboard_utils.hpp"
+#include "ui/thumbnail_placement.hpp"
 
 #include <LayerShellQt/Window>
 
@@ -18,16 +19,20 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPalette>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPropertyAnimation>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QPushButton>
 #include <QScreen>
+#include <QSocketNotifier>
 #include <QStyleHints>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -35,6 +40,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <csignal>
+#include <fcntl.h>
+#include <optional>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -46,9 +55,13 @@
 
 namespace {
 
-constexpr int kThumbnailMaxWidth = 180;
-constexpr int kThumbnailMaxHeight = 120;
-constexpr int kThumbnailScreenMargin = 24;
+constexpr int kThumbnailMaxWidth = 340;
+constexpr int kThumbnailMaxHeight = 220;
+constexpr int kThumbnailMinWidth = 200;
+constexpr int kThumbnailMinHeight = 60;
+constexpr int kCardPadding = 8;
+constexpr int kCardActionHeight = 38;
+constexpr int kCardRadius = 10;
 constexpr int kTranscodeProgressRingSize = 64;
 constexpr double kSwipeCloseThreshold = 120.0;
 constexpr double kSwipeDeleteThreshold = 90.0;
@@ -185,12 +198,70 @@ class TranscodeProgressOverlay final : public QWidget {
     bool   m_failed = false;
 };
 
+class ThumbnailCard final : public QWidget {
+  public:
+    ThumbnailCard(QString actionText, const QSize& imageSize, QWidget* parent) : QWidget(parent), m_actionText(std::move(actionText)) {
+        const QSize content = imageSize.expandedTo(QSize(kThumbnailMinWidth, kThumbnailMinHeight));
+        setFixedSize(content + QSize(2 * kCardPadding, 2 * kCardPadding + kCardActionHeight));
+        setCursor(Qt::PointingHandCursor);
+    }
+
+    QRect contentRect() const {
+        return rect().adjusted(kCardPadding, kCardPadding, -kCardPadding, -kCardPadding - kCardActionHeight);
+    }
+
+    QRect actionRect() const {
+        return QRect(0, height() - kCardActionHeight, width(), kCardActionHeight);
+    }
+
+    void setBusy(bool busy) {
+        m_busy = busy;
+        setCursor(busy ? Qt::ArrowCursor : Qt::PointingHandCursor);
+        update();
+    }
+
+  protected:
+    void enterEvent(QEnterEvent*) override { update(); }
+    void leaveEvent(QEvent*) override { update(); }
+
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+
+        const bool   highlighted = underMouse() && !m_busy;
+        const QColor accent = palette().color(QPalette::Highlight);
+        const QRectF frame = QRectF(rect()).adjusted(1.0, 1.0, -1.0, -1.0);
+        QPainterPath outline;
+        outline.addRoundedRect(frame, kCardRadius, kCardRadius);
+
+        painter.fillPath(outline, palette().color(QPalette::Window));
+        painter.save();
+        painter.setClipPath(outline);
+        painter.fillRect(actionRect(), highlighted ? accent : palette().color(QPalette::Button));
+        painter.restore();
+        painter.setPen(QPen(accent, highlighted ? 2.0 : 1.0));
+        painter.drawPath(outline);
+
+        QFont font = painter.font();
+        font.setPixelSize(15);
+        font.setWeight(QFont::DemiBold);
+        painter.setFont(font);
+        painter.setPen(palette().color(highlighted ? QPalette::HighlightedText : QPalette::ButtonText));
+        painter.drawText(actionRect(), Qt::AlignCenter, m_busy ? QStringLiteral("Converting…") : m_actionText);
+    }
+
+  private:
+    QString m_actionText;
+    bool    m_busy = false;
+};
 namespace {
 
 QPointF wheelGestureDelta(QWheelEvent* event) {
     QPointF delta = event->pixelDelta();
     if (delta.isNull())
         delta = QPointF(event->angleDelta()) / 8.0;
+    if (event->phase() == Qt::NoScrollPhase)
+        delta.setY(0.0);
     if (event->inverted())
         delta = -delta;
     return delta;
@@ -220,25 +291,37 @@ bool canDeleteThumbnailPath(const QString& path, const QString& deleteRoot) {
     return !info.exists() || info.isFile();
 }
 
-QScreen* screenForGeometry(const QString& value) {
-    const QStringList parts = value.split(QLatin1Char(','));
-    if (parts.size() != 4)
-        return nullptr;
+int terminationPipe[2] = {-1, -1};
 
-    bool okX = false;
-    bool okY = false;
-    bool okW = false;
-    bool okH = false;
-    const QRect target(QPoint(parts[0].toInt(&okX), parts[1].toInt(&okY)), QSize(parts[2].toInt(&okW), parts[3].toInt(&okH)));
-    if (!okX || !okY || !okW || !okH || !target.isValid())
-        return nullptr;
-
-    for (auto* screen : QGuiApplication::screens())
-        if (screen && screen->geometry() == target)
-            return screen;
-    return QGuiApplication::screenAt(target.center());
+void requestTermination(int) {
+    const char byte = 0;
+    [[maybe_unused]] const auto written = write(terminationPipe[1], &byte, 1);
 }
 
+std::optional<QPoint> pointerPosition() {
+    const QString hyprctl = hyprcapture::ui::trustedSystemProgram(QStringLiteral("hyprctl"));
+    if (hyprctl.isEmpty())
+        return std::nullopt;
+
+    QProcess process;
+    process.setProcessEnvironment(hyprcapture::ui::trustedProcessEnvironment());
+    process.start(hyprctl, {QStringLiteral("cursorpos"), QStringLiteral("-j")});
+    if (!process.waitForFinished(1000) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+        return std::nullopt;
+
+    const QJsonObject position = QJsonDocument::fromJson(process.readAllStandardOutput()).object();
+    if (!position.contains("x") || !position.contains("y"))
+        return std::nullopt;
+    return QPoint(position["x"].toInt(), position["y"].toInt());
+}
+
+QPixmap pixmapForThumbnail(QPixmap pixmap, qreal devicePixelRatio) {
+    const QSize bounds = QSizeF(kThumbnailMaxWidth * devicePixelRatio, kThumbnailMaxHeight * devicePixelRatio).toSize();
+    if (pixmap.width() > bounds.width() || pixmap.height() > bounds.height())
+        pixmap = pixmap.scaled(bounds, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    pixmap.setDevicePixelRatio(devicePixelRatio);
+    return pixmap;
+}
 QIcon iconFromGIcon(GIcon* icon) {
     if (!icon || !G_IS_THEMED_ICON(icon))
         return {};
@@ -317,7 +400,6 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
                                  QString deleteRoot,
                                  int timeoutMs,
                                  bool copyFile,
-                                 QString screenGeometry,
                                  QWidget* parent)
     : QWidget(parent), m_path(std::move(path)), m_restoreClipboardPath(std::move(restoreClipboardPath)), m_deleteRoot(std::move(deleteRoot)), m_copyFile(copyFile) {
     setWindowFlags(Qt::FramelessWindowHint | Qt::Tool | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus);
@@ -334,6 +416,8 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
     setStyleSheet(QStringLiteral(
                       "#thumbnail { background: transparent; border: none; }"
                       "#thumbnailImage { background: transparent; border: none; }"
+                      "#thumbnailDismiss { color: rgba(%4,%5,%6,255); background: rgba(%1,%2,%3,255); border: none; border-radius: 6px; font-size: 13px; }"
+                      "#thumbnailDismiss:hover { color: rgba(%1,%2,%3,255); background: rgba(%4,%5,%6,255); }"
                       "#thumbnailMenu { background: rgba(%1,%2,%3,242); border: 1px solid rgba(%4,%5,%6,90); border-radius: 7px; }"
                       "#thumbnailOpenWithMenu { background: rgba(%1,%2,%3,242); border: 1px solid rgba(%4,%5,%6,90); border-radius: 7px; }"
                       "#thumbnailMenu QPushButton { color: rgba(%4,%5,%6,255); background: transparent; padding: 7px 10px; border: none; border-radius: 5px; text-align: left; }"
@@ -385,11 +469,10 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
         applyLayerSize();
     }, false);
     addAction(m_copyFile ? "Copy file" : "Copy image", [this] {
-        const auto currentPixmap = m_imageLabel->pixmap();
-        if (m_copyFile && !m_path.isEmpty())
+        if (m_copyFile)
             hyprcapture::ui::copyFileUrlToClipboard(m_path);
-        else if (!currentPixmap.isNull())
-            hyprcapture::ui::copyPixmapToClipboard(currentPixmap);
+        else
+            hyprcapture::ui::copyImageFileToClipboardDetached(m_path);
     });
     addAction("Show in folder", [this] {
         if (!m_path.isEmpty())
@@ -425,60 +508,73 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
     });
     openWithLayout->addWidget(otherButton);
     m_openWithPanel->hide();
-    shellLayout->addWidget(m_openWithPanel, 0, Qt::AlignBottom);
-    shellLayout->addWidget(m_menuPanel, 0, Qt::AlignBottom);
-
     m_menuShell->hide();
-    layout->addWidget(m_menuShell, 0, Qt::AlignRight);
 
-    QPixmap scaledPixmap = pixmap;
-    const QSizeF logicalPixmapSize = scaledPixmap.deviceIndependentSize();
-    if (logicalPixmapSize.width() > kThumbnailMaxWidth || logicalPixmapSize.height() > kThumbnailMaxHeight) {
-        const QSize targetLogicalSize = logicalPixmapSize.toSize().scaled(kThumbnailMaxWidth, kThumbnailMaxHeight, Qt::KeepAspectRatio);
-        const qreal dpr = std::max<qreal>(1.0, scaledPixmap.devicePixelRatio());
-        scaledPixmap = scaledPixmap.scaled(QSize(static_cast<int>(std::ceil(targetLogicalSize.width() * dpr)),
-                                                static_cast<int>(std::ceil(targetLogicalSize.height() * dpr))),
-                                           Qt::KeepAspectRatio,
-                                           Qt::SmoothTransformation);
-        scaledPixmap.setDevicePixelRatio(dpr);
-    }
-    const QSize scaledLogicalSize = scaledPixmap.deviceIndependentSize().toSize();
-    m_card = new QWidget(this);
-    m_card->setObjectName("thumbnailImageCard");
-    m_card->setFixedSize((scaledLogicalSize + QSize(kThumbnailScreenMargin, kThumbnailScreenMargin)).expandedTo(QSize(1, 1)));
+    const QPoint pointer = pointerPosition().value_or(QGuiApplication::primaryScreen()->geometry().bottomRight());
+    QScreen* const pointerScreen = QGuiApplication::screenAt(pointer);
+    QScreen* const targetScreen = pointerScreen ? pointerScreen : QGuiApplication::primaryScreen();
+
+    const QPixmap thumbnailPixmap = pixmapForThumbnail(pixmap, targetScreen->devicePixelRatio());
+    const QSize imageSize = thumbnailPixmap.deviceIndependentSize().toSize();
+    m_card = new ThumbnailCard(m_copyFile ? QStringLiteral("Click to play") : QStringLiteral("Click to edit"), imageSize, this);
+    QRect imageRect(QPoint(0, 0), imageSize);
+    imageRect.moveCenter(m_card->contentRect().center());
 
     m_swipeBackdrop = new SwipeBackdrop(m_card);
-    m_swipeBackdrop->setGeometry(QRect(QPoint(0, 0), scaledLogicalSize));
+    m_swipeBackdrop->setGeometry(imageRect);
     m_swipeBackdrop->lower();
 
     m_imageLabel = new QLabel(m_card);
     m_imageLabel->setObjectName("thumbnailImage");
     m_imageLabel->setAttribute(Qt::WA_StyledBackground);
     m_imageLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
-    m_imageLabel->setPixmap(scaledPixmap);
-    m_imageLabel->setGeometry(QRect(QPoint(0, 0), scaledLogicalSize));
+    m_imageLabel->setPixmap(thumbnailPixmap);
+    m_imageLabel->setGeometry(imageRect);
     m_transcodeOverlay = new TranscodeProgressOverlay(m_imageLabel);
     m_transcodeOverlay->setGeometry(m_imageLabel->rect());
     m_transcodeOverlay->hide();
     m_imageOrigin = m_imageLabel->pos();
     m_imageLabel->raise();
-    layout->addWidget(m_card, 0, Qt::AlignRight);
+
+    auto* dismissButton = new QPushButton(QStringLiteral("✕"), m_card);
+    dismissButton->setObjectName("thumbnailDismiss");
+    dismissButton->setAccessibleName(QStringLiteral("Close"));
+    dismissButton->setFocusPolicy(Qt::NoFocus);
+    const QRect actionRect = m_card->actionRect();
+    dismissButton->setGeometry(actionRect.right() - 33, actionRect.top() + 5, 28, 28);
+    connect(dismissButton, &QPushButton::clicked, this, &QWidget::close);
+
+    const auto placement = hyprcapture::ui::placeThumbnail(pointer - targetScreen->geometry().topLeft(), targetScreen->size(), m_card->size());
+    const Qt::Alignment horizontal = placement.anchorRight ? Qt::AlignRight : Qt::AlignLeft;
+    const Qt::Alignment vertical = placement.anchorBottom ? Qt::AlignBottom : Qt::AlignTop;
+    shellLayout->addWidget(m_menuPanel, 0, vertical);
+    shellLayout->insertWidget(placement.anchorRight ? 0 : 1, m_openWithPanel, 0, vertical);
+    layout->addWidget(m_card, 0, horizontal);
+    layout->insertWidget(placement.anchorBottom ? 0 : 1, m_menuShell, 0, horizontal);
 
     adjustSize();
     winId();
     if (auto* layerWindow = LayerShellQt::Window::get(windowHandle())) {
-        if (auto* targetScreen = screenForGeometry(screenGeometry)) {
-            windowHandle()->setScreen(targetScreen);
-            layerWindow->setScreen(targetScreen);
-        }
+        windowHandle()->setScreen(targetScreen);
+        layerWindow->setScreen(targetScreen);
         layerWindow->setScope("hyprcapture-thumbnail");
         layerWindow->setLayer(LayerShellQt::Window::LayerOverlay);
-        layerWindow->setAnchors(LayerShellQt::Window::Anchors{LayerShellQt::Window::AnchorRight} | LayerShellQt::Window::AnchorBottom);
-        layerWindow->setMargins(QMargins(0, 0, 0, 0));
-        layerWindow->setExclusiveZone(0);
+        layerWindow->setAnchors(LayerShellQt::Window::Anchors{placement.anchorRight ? LayerShellQt::Window::AnchorRight : LayerShellQt::Window::AnchorLeft} |
+                                (placement.anchorBottom ? LayerShellQt::Window::AnchorBottom : LayerShellQt::Window::AnchorTop));
+        layerWindow->setMargins(placement.margins);
+        layerWindow->setExclusiveZone(-1);
         layerWindow->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
         layerWindow->setActivateOnShow(false);
         layerWindow->setDesiredSize(size());
+    }
+
+    if (pipe2(terminationPipe, O_CLOEXEC | O_NONBLOCK) == 0) {
+        connect(new QSocketNotifier(terminationPipe[0], QSocketNotifier::Read, this), &QSocketNotifier::activated, this, &QWidget::close);
+        std::signal(SIGTERM, requestTermination);
+        sigset_t termination;
+        sigemptyset(&termination);
+        sigaddset(&termination, SIGTERM);
+        pthread_sigmask(SIG_UNBLOCK, &termination, nullptr);
     }
 
     m_closeTimer.setSingleShot(true);
@@ -781,6 +877,7 @@ void ResultThumbnail::setImagePixmap(const QPixmap& pixmap) {
 
 void ResultThumbnail::setTranscodeProgress(double progress) {
     m_transcodeProgressActive = true;
+    m_card->setBusy(true);
     setMenuVisible(false);
     m_closeTimer.stop();
     if (m_transcodeOverlay)
@@ -789,6 +886,7 @@ void ResultThumbnail::setTranscodeProgress(double progress) {
 
 void ResultThumbnail::finishTranscodeProgress(bool success, int timeoutMs) {
     m_transcodeProgressActive = !success;
+    m_card->setBusy(!success);
     if (m_transcodeOverlay)
         m_transcodeOverlay->finish(success);
     startCloseTimer(timeoutMs);

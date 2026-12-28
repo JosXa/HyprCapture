@@ -9,6 +9,7 @@ class QLabel;
 class QPixmap;
 class QWidget;
 class SwipeBackdrop;
+class ThumbnailCard;
 class TranscodeProgressOverlay;
 
 class ResultThumbnail final : public QWidget {
@@ -21,7 +22,6 @@ class ResultThumbnail final : public QWidget {
                     QString deleteRoot,
                     int timeoutMs,
                     bool copyFile = false,
-                    QString screenGeometry = {},
                     QWidget* parent = nullptr);
     void setImagePixmap(const QPixmap& pixmap);
     void setTranscodeProgress(double progress);
@@ -59,7 +59,7 @@ class ResultThumbnail final : public QWidget {
     QString m_restoreClipboardPath;
     QString m_deleteRoot;
     bool    m_copyFile = false;
-    QWidget* m_card = nullptr;
+    ThumbnailCard* m_card = nullptr;
     SwipeBackdrop* m_swipeBackdrop = nullptr;
     TranscodeProgressOverlay* m_transcodeOverlay = nullptr;
     QLabel* m_imageLabel = nullptr;

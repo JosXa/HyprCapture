@@ -205,13 +205,13 @@ Current recording output is a single file under `record_save_dir`. Fullscreen an
 
 ### Thumbnail
 
-The thumbnail appears after capture when `show_thumbnail = true`.
+The thumbnail appears next to the mouse pointer after capture when `show_thumbnail = true`. It closes after `thumbnail_timeout_ms`, on its close button, or on `SIGTERM`.
 
 - Left click opens the saved screenshot in [easyshot](https://github.com/mah3uz/easyshot) and a finished recording in its default app.
 - Drag starts a file drag for targets that accept image files.
 - Right click opens the thumbnail menu.
 - Swipe right with a touchpad or two-dimensional wheel to close.
-- Swipe down to delete the file and restore the clipboard snapshot captured before the screenshot.
+- Swipe down with a touchpad to delete the file and restore the clipboard snapshot captured before the screenshot.
 
 ## Configuration
 

@@ -38,8 +38,8 @@ namespace {
 constexpr qint64 MAX_SESSION_JSON_BYTES = 8LL * 1024LL * 1024LL;
 constexpr qint64 MAX_THUMBNAIL_SOURCE_BYTES = 128LL * 1024LL * 1024LL;
 constexpr int    MAX_THUMBNAIL_DIMENSION = 32768;
-constexpr int    THUMBNAIL_DECODE_MAX_WIDTH = 360;
-constexpr int    THUMBNAIL_DECODE_MAX_HEIGHT = 240;
+constexpr int    THUMBNAIL_DECODE_MAX_WIDTH = 1360;
+constexpr int    THUMBNAIL_DECODE_MAX_HEIGHT = 880;
 constexpr int    MAX_THUMBNAIL_TIMEOUT_MS = 60 * 60 * 1000;
 constexpr int    MAX_RECORD_COUNTDOWN_SECONDS = 60;
 constexpr qint64 MAX_RECORD_REQUEST_BYTES = 64LL * 1024LL;
@@ -80,7 +80,9 @@ QPixmap loadThumbnailPixmap(const QString& path) {
         sourceSize.height() > MAX_THUMBNAIL_DIMENSION)
         return {};
 
-    reader.setScaledSize(sourceSize.scaled(THUMBNAIL_DECODE_MAX_WIDTH, THUMBNAIL_DECODE_MAX_HEIGHT, Qt::KeepAspectRatio));
+    const QSize decodeBounds(THUMBNAIL_DECODE_MAX_WIDTH, THUMBNAIL_DECODE_MAX_HEIGHT);
+    if (sourceSize.width() > decodeBounds.width() || sourceSize.height() > decodeBounds.height())
+        reader.setScaledSize(sourceSize.scaled(decodeBounds, Qt::KeepAspectRatio));
     const QImage image = reader.read();
     if (image.isNull())
         return {};
@@ -328,7 +330,7 @@ void setOwnerOnlyPermissions(const QString& path) {
 }
 
 QPixmap recordingThumbnailPixmap(bool showPlayButton) {
-    constexpr QSize logicalSize(180, 120);
+    constexpr QSize logicalSize(240, 136);
     const qreal dpr = std::clamp(QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->devicePixelRatio() : qreal{1.0}, qreal{1.0}, qreal{4.0});
     QPixmap pixmap(QSize(static_cast<int>(std::ceil(logicalSize.width() * dpr)), static_cast<int>(std::ceil(logicalSize.height() * dpr))));
     pixmap.setDevicePixelRatio(dpr);
@@ -582,7 +584,6 @@ int main(int argc, char** argv) {
         {"session-json", "Compositor session metadata.", "json", "{}"},
         {"session-json-file", "Private compositor session metadata file.", "path"},
         {"thumbnail-window", "Show a normal thumbnail window for an image path.", "path"},
-        {"thumbnail-screen-geometry", "Target thumbnail screen geometry as x,y,width,height.", "geometry"},
         {"record-countdown-request", "Show an input-transparent recording countdown for a private request file.", "path"},
         {"recording-indicator", "Show the recording indicator on a monitor until stdin closes.", "monitor"},
         {"recording-indicator-position", "Indicator position on its monitor.", "x,y", "0,0"},
@@ -608,9 +609,7 @@ int main(int argc, char** argv) {
                                   thumbnailPath,
                                   parser.value("restore-clipboard"),
                                   parser.value("thumbnail-delete-root"),
-                                  boundedInt(parser.value("thumbnail-timeout-ms"), 5000, 0, MAX_THUMBNAIL_TIMEOUT_MS),
-                                  false,
-                                  parser.value("thumbnail-screen-geometry"));
+                                  boundedInt(parser.value("thumbnail-timeout-ms"), 5000, 0, MAX_THUMBNAIL_TIMEOUT_MS));
         thumbnail.show();
         return app.exec();
     }
