@@ -373,10 +373,12 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
         if (!m_path.isEmpty() && openPath(m_path))
             close();
     });
-    addAction("Annotate", [this] {
-        if (!m_path.isEmpty() && annotatePath(m_path))
-            close();
-    });
+    if (!m_copyFile) {
+        addAction("Annotate", [this] {
+            if (!m_path.isEmpty() && annotatePath(m_path))
+                close();
+        });
+    }
     addAction("Open with", [this] {
         if (m_openWithPanel)
             m_openWithPanel->setVisible(!m_openWithPanel->isVisible());
@@ -523,7 +525,9 @@ void ResultThumbnail::mouseMoveEvent(QMouseEvent* event) {
 void ResultThumbnail::mouseReleaseEvent(QMouseEvent* event) {
     if (m_transcodeProgressActive)
         return;
-    if (event->button() == Qt::LeftButton && !m_dragMoved && !m_path.isEmpty() && annotatePath(m_path))
+    if (event->button() != Qt::LeftButton || m_dragMoved || m_path.isEmpty())
+        return;
+    if (m_copyFile ? openPath(m_path) : annotatePath(m_path))
         close();
 }
 
@@ -586,23 +590,14 @@ bool ResultThumbnail::annotatePath(const QString& path) {
     if (canonical.isEmpty())
         return false;
 
-    const QString satty = hyprcapture::ui::trustedSystemProgram(QStringLiteral("satty"));
-    if (satty.isEmpty())
+    const QString easyshot = hyprcapture::ui::trustedSystemProgram(QStringLiteral("easyshot"));
+    if (easyshot.isEmpty())
         return false;
 
-    QStringList args{
-        QStringLiteral("--filename"),
-        canonical,
-        QStringLiteral("--output-filename"),
-        canonical
-    };
-
     QProcess process;
-    auto environment = hyprcapture::ui::trustedProcessEnvironment();
-    environment.remove("QT_WAYLAND_SHELL_INTEGRATION");
-    process.setProcessEnvironment(environment);
-    process.setProgram(satty);
-    process.setArguments(args);
+    process.setProcessEnvironment(hyprcapture::ui::trustedProcessEnvironment());
+    process.setProgram(easyshot);
+    process.setArguments({QStringLiteral("open"), canonical});
     return process.startDetached();
 }
 

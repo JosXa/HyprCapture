@@ -207,7 +207,7 @@ Current recording output is a single file under `record_save_dir`. Fullscreen an
 
 The thumbnail appears after capture when `show_thumbnail = true`.
 
-- Left click opens the saved image.
+- Left click opens the saved screenshot in [easyshot](https://github.com/mah3uz/easyshot) and a finished recording in its default app.
 - Drag starts a file drag for targets that accept image files.
 - Right click opens the thumbnail menu.
 - Swipe right with a touchpad or two-dimensional wheel to close.
