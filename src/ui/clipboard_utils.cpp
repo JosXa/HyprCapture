@@ -635,7 +635,7 @@ bool copyFileUrlToClipboard(const QString& path) {
         return false;
 
     const QUrl url = QUrl::fromLocalFile(canonical);
-    const QByteArray uriList = (url.toString() + QStringLiteral("\r\n")).toUtf8();
+    const QByteArray uriList = url.toEncoded() + "\r\n";
     if (!uriList.isEmpty() && uriList.size() <= kMaxClipboardUrlBytes && copyBytesWithWlCopy(uriList, QStringLiteral("text/uri-list")))
         return true;
 

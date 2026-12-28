@@ -26,7 +26,7 @@ HyprCapture is a Hyprland-only screenshot tool split into a compositor plugin an
 - Optional image watermarks from PNG, JPG/JPEG, or built-in presets
 - Save-to-file and clipboard output
 - Stable Wayland clipboard writes through `wl-copy` when available, with Qt clipboard fallback
-- macOS-style result thumbnail with open, copy, show in folder, delete, and close actions
+- macOS-style result thumbnail with open, copy, copy path, show in folder, delete, and close actions
 - Thumbnail swipe gestures: swipe right to close, swipe down to delete and restore the previous clipboard snapshot
 - Recording does not use `wf-recorder`, `grim`, screencopy, PipeWire portals, or Hyprland managed screenshare sessions
 
@@ -201,14 +201,15 @@ While recording, a small indicator next to the recorded area shows the elapsed t
 
 You can also stop an active recording with `record_toggle()`, or by opening the same overlay and clicking the checked record icon.
 
-Current recording output is a single file under `record_save_dir`. Fullscreen and region video recordings require `gpu-screen-recorder` and avoid Hyprland's screencopy, portal, and screenshare session paths. GIF and animated WebP use FFmpeg rawvideo input from compositor RGBA readback for all capture modes. APNG records a hidden 60 fps MKV intermediate first, then the helper transcodes it to APNG while showing the thumbnail with progress when thumbnails are enabled. Animation formats require a fixed duration of 3, 5, 10, 15, or 30 seconds and default to 5 seconds. `record_window_backend = gsr-visible` records the selected on-screen window rectangle through `gpu-screen-recorder` for lower overhead on normal video formats, without portal or managed screenshare sessions, but it captures what is visibly present in that screen region. Finished recordings use the same `clipboard` and `show_thumbnail` settings as screenshots; clipboard output is a local file URI.
+Current recording output is a single file under `record_save_dir`. Fullscreen and region video recordings require `gpu-screen-recorder` and avoid Hyprland's screencopy, portal, and screenshare session paths. GIF and animated WebP use FFmpeg rawvideo input from compositor RGBA readback for all capture modes. APNG records a hidden 60 fps MKV intermediate first, then the helper transcodes it to APNG while showing the thumbnail with progress when thumbnails are enabled. Animation formats require a fixed duration of 3, 5, 10, 15, or 30 seconds and default to 5 seconds. `record_window_backend = gsr-visible` records the selected on-screen window rectangle through `gpu-screen-recorder` for lower overhead on normal video formats, without portal or managed screenshare sessions, but it captures what is visibly present in that screen region. Finished recordings use the same `clipboard` and `show_thumbnail` settings as screenshots; clipboard output is a local file URI, so chat apps such as Slack and Discord attach the video on paste.
 
 ### Thumbnail
 
-The thumbnail appears next to the mouse pointer after capture when `show_thumbnail = true`. It closes after `thumbnail_timeout_ms`, on its close button, or on `SIGTERM`.
+The thumbnail appears next to the mouse pointer after capture when `show_thumbnail = true`. Recordings show their first frame. It closes after `thumbnail_timeout_ms`, on its close button, or on `SIGTERM`.
 
 - Left click opens the saved screenshot in [easyshot](https://github.com/mah3uz/easyshot) and a finished recording in its default app.
-- Drag starts a file drag for targets that accept image files.
+- **Copy path** copies the file path as text.
+- Drag starts a file drag for targets that accept image or video files.
 - Right click opens the thumbnail menu.
 - Swipe right with a touchpad or two-dimensional wheel to close.
 - Swipe down with a touchpad to delete the file and restore the clipboard snapshot captured before the screenshot.

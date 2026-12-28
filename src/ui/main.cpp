@@ -329,31 +329,23 @@ void setOwnerOnlyPermissions(const QString& path) {
         chmod(native.constData(), 0600);
 }
 
-QPixmap recordingThumbnailPixmap(bool showPlayButton) {
-    constexpr QSize logicalSize(240, 136);
-    const qreal dpr = std::clamp(QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->devicePixelRatio() : qreal{1.0}, qreal{1.0}, qreal{4.0});
-    QPixmap pixmap(QSize(static_cast<int>(std::ceil(logicalSize.width() * dpr)), static_cast<int>(std::ceil(logicalSize.height() * dpr))));
-    pixmap.setDevicePixelRatio(dpr);
-    pixmap.fill(Qt::transparent);
+QPixmap recordingFirstFrame(const QString& path) {
+    QProcess process;
+    process.setProcessEnvironment(hyprcapture::ui::trustedProcessEnvironment());
+    process.start(hyprcapture::ui::trustedSystemProgram(QStringLiteral("ffmpeg")),
+                  {QStringLiteral("-loglevel"), QStringLiteral("error"), QStringLiteral("-nostdin"), QStringLiteral("-i"), path,
+                   QStringLiteral("-frames:v"), QStringLiteral("1"), QStringLiteral("-vf"), QStringLiteral("scale='min(1360,iw)':-1"),
+                   QStringLiteral("-c:v"), QStringLiteral("png"), QStringLiteral("-f"), QStringLiteral("image2pipe"), QStringLiteral("pipe:1")});
 
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setRenderHint(QPainter::TextAntialiasing, true);
+    QPixmap frame;
+    if (process.waitForFinished(3000) && frame.loadFromData(process.readAllStandardOutput(), "PNG"))
+        return frame;
 
-    const QRectF rect(0.5, 0.5, logicalSize.width() - 1.0, logicalSize.height() - 1.0);
-    painter.setPen(QPen(QColor(235, 238, 242, 95), 1.0));
-    painter.setBrush(QColor(28, 31, 36, 238));
-    painter.drawRoundedRect(rect, 8.0, 8.0);
-
-    if (showPlayButton) {
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(235, 238, 242, 235));
-        const QPointF center(logicalSize.width() / 2.0, logicalSize.height() / 2.0);
-        QPolygonF play;
-        play << QPointF(center.x() - 13.0, center.y() - 18.0) << QPointF(center.x() - 13.0, center.y() + 18.0) << QPointF(center.x() + 20.0, center.y());
-        painter.drawPolygon(play);
-    }
-    return pixmap;
+    process.kill();
+    process.waitForFinished(500);
+    QPixmap blank(480, 270);
+    blank.fill(QColor(28, 34, 48));
+    return blank;
 }
 
 int showRecordingResult(const hyprcapture::CaptureDefaults& defaults, const QString& path) {
@@ -366,7 +358,7 @@ int showRecordingResult(const hyprcapture::CaptureDefaults& defaults, const QStr
         restoreClipboardPath = hyprcapture::ui::saveClipboardSnapshot();
 
     if (defaults.clipboard)
-        hyprcapture::ui::copyTextToClipboard(canonicalPath);
+        hyprcapture::ui::copyFileUrlToClipboard(canonicalPath);
 
     if (!defaults.showThumbnail) {
         hyprcapture::ui::discardClipboardSnapshot(restoreClipboardPath);
@@ -374,7 +366,7 @@ int showRecordingResult(const hyprcapture::CaptureDefaults& defaults, const QStr
     }
 
     const QString deleteRoot = QString::fromStdString(hyprcapture::expandUserPath(defaults.recordSaveDir).string());
-    ResultThumbnail thumbnail(recordingThumbnailPixmap(true),
+    ResultThumbnail thumbnail(recordingFirstFrame(canonicalPath),
                               canonicalPath,
                               restoreClipboardPath,
                               deleteRoot,
@@ -451,7 +443,7 @@ int showRecordingTranscode(const hyprcapture::CaptureDefaults& defaults, const Q
         state->restoreClipboardPath = hyprcapture::ui::saveClipboardSnapshot();
 
     if (defaults.showThumbnail) {
-        state->thumbnail = new ResultThumbnail(recordingThumbnailPixmap(false), cleanOutput, state->restoreClipboardPath, deleteRoot, 0, true);
+        state->thumbnail = new ResultThumbnail(recordingFirstFrame(canonicalInput), cleanOutput, state->restoreClipboardPath, deleteRoot, 0, true);
         state->thumbnail->setTranscodeProgress(0.0);
         state->thumbnail->show();
     }
@@ -499,10 +491,9 @@ int showRecordingTranscode(const hyprcapture::CaptureDefaults& defaults, const Q
         if (success) {
             setOwnerOnlyPermissions(state->outputPath);
             if (state->defaults.clipboard)
-                hyprcapture::ui::copyTextToClipboard(QFileInfo(state->outputPath).absoluteFilePath());
+                hyprcapture::ui::copyFileUrlToClipboard(state->outputPath);
             if (state->thumbnail) {
                 state->thumbnail->setTranscodeProgress(1.0);
-                state->thumbnail->setImagePixmap(recordingThumbnailPixmap(true));
                 state->thumbnail->finishTranscodeProgress(true, static_cast<int>(state->defaults.thumbnailTimeoutMs));
             } else {
                 qApp->quit();

@@ -5,11 +5,12 @@
 #include <QTimer>
 #include <QWidget>
 
-class QLabel;
 class QPixmap;
+class QPushButton;
 class QWidget;
 class SwipeBackdrop;
 class ThumbnailCard;
+class ThumbnailImage;
 class TranscodeProgressOverlay;
 
 class ResultThumbnail final : public QWidget {
@@ -21,13 +22,13 @@ class ResultThumbnail final : public QWidget {
                     QString restoreClipboardPath,
                     QString deleteRoot,
                     int timeoutMs,
-                    bool copyFile = false,
+                    bool recording = false,
                     QWidget* parent = nullptr);
-    void setImagePixmap(const QPixmap& pixmap);
     void setTranscodeProgress(double progress);
     void finishTranscodeProgress(bool success, int timeoutMs);
 
   protected:
+    void paintEvent(QPaintEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
@@ -47,6 +48,8 @@ class ResultThumbnail final : public QWidget {
     void toggleMenu();
     void setMenuVisible(bool visible);
     void applyLayerSize();
+    void updateInputRegion();
+    void showPathCopied(bool copied);
     void startFileDrag();
     void updateSwipeVisual();
     void resetSwipe();
@@ -58,11 +61,12 @@ class ResultThumbnail final : public QWidget {
     QString m_path;
     QString m_restoreClipboardPath;
     QString m_deleteRoot;
-    bool    m_copyFile = false;
+    bool    m_recording = false;
     ThumbnailCard* m_card = nullptr;
     SwipeBackdrop* m_swipeBackdrop = nullptr;
     TranscodeProgressOverlay* m_transcodeOverlay = nullptr;
-    QLabel* m_imageLabel = nullptr;
+    ThumbnailImage* m_image = nullptr;
+    QPushButton* m_copyPathButton = nullptr;
     QWidget* m_menuShell = nullptr;
     QWidget* m_menuPanel = nullptr;
     QWidget* m_openWithPanel = nullptr;
@@ -75,4 +79,5 @@ class ResultThumbnail final : public QWidget {
     bool    m_transcodeProgressActive = false;
     QTimer  m_closeTimer;
     QTimer  m_swipeResetTimer;
+    QTimer  m_copyFeedbackTimer;
 };
