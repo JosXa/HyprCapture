@@ -68,14 +68,14 @@ void RecordingIndicator::paintEvent(QPaintEvent*) {
 
     painter.setPen(Qt::NoPen);
     painter.setBrush(QColor(235, 72, 80));
-    painter.drawRoundedRect(QRectF(9.0, height() / 2.0 - 4.0, 8.0, 8.0), 2.0, 2.0);
+    painter.drawRoundedRect(QRectF(12.0, height() / 2.0 - 5.0, 10.0, 10.0), 2.0, 2.0);
 
     QFont font = painter.font();
-    font.setPixelSize(11);
+    font.setPixelSize(14);
     font.setFeature("tnum", 1);
     painter.setFont(font);
     painter.setPen(QColor(235, 238, 242));
-    painter.drawText(rect().adjusted(21, 0, -6, 0), Qt::AlignCenter, elapsedText());
+    painter.drawText(rect().adjusted(27, 0, -8, 0), Qt::AlignCenter, elapsedText());
 }
 
 void RecordingIndicator::enterEvent(QEnterEvent*) {

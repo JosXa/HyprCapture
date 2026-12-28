@@ -8,8 +8,8 @@
 
 namespace hyprcapture {
 
-constexpr int RECORDING_INDICATOR_WIDTH = 74;
-constexpr int RECORDING_INDICATOR_HEIGHT = 22;
+constexpr int RECORDING_INDICATOR_WIDTH = 96;
+constexpr int RECORDING_INDICATOR_HEIGHT = 28;
 constexpr int RECORDING_INDICATOR_GAP = 6;
 
 struct IndicatorMonitor {
