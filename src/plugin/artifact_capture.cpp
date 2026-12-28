@@ -640,15 +640,14 @@ bool ensureAsyncPboReadback(AsyncPboReadbackState& state, int width, int height,
     return true;
 }
 
-bool issueAsyncPboReadback(AsyncPboReadbackState& state, const RgbaReadbackRegion& region, int framebufferHeight, bool directGlY) {
+bool issueAsyncPboReadback(AsyncPboReadbackState& state, const RgbaReadbackRegion& region) {
     if (state.pending >= AsyncPboReadbackState::BUFFER_COUNT)
         return false;
 
     const int target = state.next;
     glBindBuffer(GL_PIXEL_PACK_BUFFER, state.buffers[target]);
     glBufferData(GL_PIXEL_PACK_BUFFER, static_cast<GLsizeiptr>(state.bytes), nullptr, GL_STREAM_READ);
-    const int readY = directGlY ? region.srcTopY : framebufferHeight - region.srcTopY - region.srcHeight;
-    glReadPixels(region.srcX, readY, region.srcWidth, region.srcHeight, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glReadPixels(region.srcX, region.srcTopY, region.srcWidth, region.srcHeight, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     ++state.pending;
     state.next = (target + 1) % AsyncPboReadbackState::BUFFER_COUNT;
@@ -679,7 +678,7 @@ GLuint framebufferId(CFramebuffer& framebuffer) {
     return glFramebuffer ? glFramebuffer->getFBID() : 0;
 }
 
-RgbaReadback readRgbaFramebufferRegion(CFramebuffer& framebuffer, int cropX, int cropTopY, int cropWidth, int cropHeight, bool directGlY = false, bool asyncPbo = false) {
+RgbaReadback readRgbaFramebufferRegion(CFramebuffer& framebuffer, int cropX, int cropTopY, int cropWidth, int cropHeight, bool asyncPbo = false) {
     const int framebufferWidth = positiveRoundedIntFromDouble(framebuffer.m_size.x);
     const int framebufferHeight = positiveRoundedIntFromDouble(framebuffer.m_size.y);
     RgbaReadbackRegion region;
@@ -710,22 +709,20 @@ RgbaReadback readRgbaFramebufferRegion(CFramebuffer& framebuffer, int cropX, int
 
         if (useAsyncPbo && ensureAsyncPboReadback(g_windowRecordingPboReadback, region.outputWidth, region.outputHeight, region.outputBytes)) {
             bool hasMappedFrame = mapPendingPboReadback(g_windowRecordingPboReadback, readback);
-            if (!issueAsyncPboReadback(g_windowRecordingPboReadback, region, framebufferHeight, directGlY)) {
+            if (!issueAsyncPboReadback(g_windowRecordingPboReadback, region)) {
                 hasMappedFrame = mapPendingPboReadback(g_windowRecordingPboReadback, readback, true);
                 if (!hasMappedFrame)
                     resetAsyncPboReadback(g_windowRecordingPboReadback);
                 else
-                    issueAsyncPboReadback(g_windowRecordingPboReadback, region, framebufferHeight, directGlY);
+                    issueAsyncPboReadback(g_windowRecordingPboReadback, region);
             }
             if (!hasMappedFrame) {
-                const int readY = directGlY ? region.srcTopY : framebufferHeight - region.srcTopY - region.srcHeight;
-                glReadPixels(region.srcX, readY, region.srcWidth, region.srcHeight, GL_RGBA, GL_UNSIGNED_BYTE, target);
+                glReadPixels(region.srcX, region.srcTopY, region.srcWidth, region.srcHeight, GL_RGBA, GL_UNSIGNED_BYTE, target);
             }
         } else {
             if (asyncPbo)
                 resetAsyncPboReadback(g_windowRecordingPboReadback);
-            const int readY = directGlY ? region.srcTopY : framebufferHeight - region.srcTopY - region.srcHeight;
-            glReadPixels(region.srcX, readY, region.srcWidth, region.srcHeight, GL_RGBA, GL_UNSIGNED_BYTE, target);
+            glReadPixels(region.srcX, region.srcTopY, region.srcWidth, region.srcHeight, GL_RGBA, GL_UNSIGNED_BYTE, target);
         }
         glBindFramebuffer(GL_READ_FRAMEBUFFER, previousReadFramebuffer);
 
@@ -740,10 +737,6 @@ RgbaReadback readRgbaFramebufferRegion(CFramebuffer& framebuffer, int cropX, int
     }
 
     return readback;
-}
-
-RgbaReadback readRenderPassFramebufferRegion(CFramebuffer& framebuffer, int cropX, int cropTopY, int cropWidth, int cropHeight) {
-    return readRgbaFramebufferRegion(framebuffer, cropX, cropTopY, cropWidth, cropHeight, true);
 }
 
 bool blitRenderPassFramebufferRegion(CFramebuffer& source, CFramebuffer& target, int cropX, int cropTopY, int cropWidth, int cropHeight) {
@@ -815,7 +808,7 @@ class RealBackgroundCapturePass final : public IPassElement {
                 blitRenderPassFramebufferRegion(*ctx.m_data.currentFB, *m_state->framebuffer, m_state->cropX, m_state->cropY, m_state->width, m_state->height);
         } else {
             m_state->readback =
-                readRenderPassFramebufferRegion(*ctx.m_data.currentFB, m_state->cropX, m_state->cropY, m_state->width, m_state->height);
+                readRgbaFramebufferRegion(*ctx.m_data.currentFB, m_state->cropX, m_state->cropY, m_state->width, m_state->height);
             m_state->captured = !m_state->readback.pixels.empty();
         }
         return {};
@@ -979,7 +972,7 @@ void hkRenderTextureInternal(void* openGLThisptr, Render::CRenderContext& ctx, S
             blitRenderPassFramebufferRegion(*ctx.m_data.currentFB, *state->framebuffer, state->cropX, state->cropY, state->width, state->height);
         state->blurCaptured = state->captured;
     } else {
-        auto readback = readRenderPassFramebufferRegion(*ctx.m_data.currentFB, state->cropX, state->cropY, state->width, state->height);
+        auto readback = readRgbaFramebufferRegion(*ctx.m_data.currentFB, state->cropX, state->cropY, state->width, state->height);
         if (readback.pixels.empty())
             return;
 
@@ -1366,7 +1359,7 @@ RgbaReadback renderWindowArtifactReadback(const PHLWINDOW& window,
     {
         ScopedTiming timing("window.readback");
         readback = trimToAlphaBounds ? readRgbaFramebufferRegion(*framebuffer, 0, 0, framebufferWidth, framebufferHeight) :
-                                       readRgbaFramebufferRegion(*framebuffer, cropX, cropY, width, height, false, options.asyncReadback);
+                                       readRgbaFramebufferRegion(*framebuffer, cropX, cropY, width, height, options.asyncReadback);
     }
     if (readback.pixels.empty())
         return {};
