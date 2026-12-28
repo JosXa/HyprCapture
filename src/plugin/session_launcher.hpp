@@ -1,6 +1,9 @@
 #pragma once
 
 #include "shared/config.hpp"
+#include "shared/recording_indicator.hpp"
+
+#include <hyprutils/os/FileDescriptor.hpp>
 
 #include <string>
 
@@ -26,5 +29,6 @@ LaunchResult launchRecordingTranscodeHelper(const CaptureDefaults& defaults,
                                             const std::string&     outputPath,
                                             bool                  preserveAlpha,
                                             int                   durationMs);
+LaunchResult launchRecordingIndicatorHelper(const CaptureDefaults& defaults, const IndicatorPlacement& placement, Hyprutils::OS::CFileDescriptor& lifeline);
 
 } // namespace hyprcapture

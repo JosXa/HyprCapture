@@ -1,6 +1,7 @@
 #include "shared/config.hpp"
 #include "ui/capture_overlay.hpp"
 #include "ui/clipboard_utils.hpp"
+#include "ui/recording_indicator.hpp"
 #include "ui/result_thumbnail.hpp"
 
 #include <LayerShellQt/Shell>
@@ -583,6 +584,8 @@ int main(int argc, char** argv) {
         {"thumbnail-window", "Show a normal thumbnail window for an image path.", "path"},
         {"thumbnail-screen-geometry", "Target thumbnail screen geometry as x,y,width,height.", "geometry"},
         {"record-countdown-request", "Show an input-transparent recording countdown for a private request file.", "path"},
+        {"recording-indicator", "Show the recording indicator on a monitor until stdin closes.", "monitor"},
+        {"recording-indicator-position", "Indicator position on its monitor.", "x,y", "0,0"},
         {"recording-result", "Handle a completed recording result.", "path"},
         {"recording-transcode-input", "Transcode an intermediate recording input.", "path"},
         {"recording-transcode-output", "Transcode output path.", "path"},
@@ -663,6 +666,15 @@ int main(int argc, char** argv) {
                                       parser.value("recording-transcode-output"),
                                       flagValue(parser, "recording-transcode-alpha", false),
                                       boundedInt(parser.value("recording-transcode-duration-ms"), 1, 1, 24 * 60 * 60 * 1000));
+
+    if (hasArgument(argc, argv, "--recording-indicator")) {
+        const QStringList  position = parser.value("recording-indicator-position").split(QLatin1Char(','));
+        RecordingIndicator indicator(parser.value("recording-indicator"),
+                                     QPoint(position.value(0).toInt(), position.value(1).toInt()),
+                                     [] { evalHyprcaptureLuaFunction(QStringLiteral("record_stop")); });
+        indicator.show();
+        return app.exec();
+    }
 
     if (hasArgument(argc, argv, "--recording-result"))
         return showRecordingResult(defaults, parser.value("recording-result"));

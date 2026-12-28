@@ -2,6 +2,7 @@
 
 #include "plugin/artifact_capture.hpp"
 #include "plugin/gsr_capture.hpp"
+#include "plugin/plugin_config.hpp"
 #include "plugin/session_launcher.hpp"
 #include "plugin/timing.hpp"
 #include "shared/config.hpp"
@@ -1000,6 +1001,7 @@ struct ActiveRecording {
     int                                      pendingFrameRepeats = 0;
     bool                                     transcodeToApng = false;
     bool                                     preserveAlpha = false;
+    Hyprutils::OS::CFileDescriptor           indicatorLifeline;
 };
 
 std::unique_ptr<ActiveRecording> g_recording;
@@ -1025,6 +1027,7 @@ struct ActiveGsrRecording {
     SP<CEventLoopTimer>   exitWatch;
     std::filesystem::path outputPath;
     CaptureDefaults       defaults;
+    Hyprutils::OS::CFileDescriptor indicatorLifeline;
 };
 
 std::unique_ptr<ActiveGsrRecording> g_gsrRecording;
@@ -1044,7 +1047,8 @@ void notifyRecording(const std::string& message, const CHyprColor& color = CHypr
 
 void finishRecordingOutput(const CaptureDefaults& defaults, const std::filesystem::path& outputPath, const std::string& message, bool launchResultHelper) {
     setOwnerOnlyPermissions(outputPath);
-    notifyRecording(message + ": " + outputPath.string());
+    if (!launchResultHelper || !defaults.showThumbnail)
+        notifyRecording(message + ": " + outputPath.filename().string());
 
     if (!launchResultHelper || (!defaults.clipboard && !defaults.showThumbnail))
         return;
@@ -1052,6 +1056,27 @@ void finishRecordingOutput(const CaptureDefaults& defaults, const std::filesyste
     const auto result = launchRecordingResultHelper(defaults, outputPath.string());
     if (!result.success)
         notifyRecording("recording result helper failed: " + result.error, CHyprColor(1.0, 0.35, 0.25, 1.0), 5000);
+}
+
+Hyprutils::OS::CFileDescriptor showRecordingIndicator(const CaptureDefaults& defaults, const Rect& recorded) {
+    std::vector<IndicatorMonitor> monitors;
+    for (const auto& monitor : State::monitorState()->monitors()) {
+        if (!monitor)
+            continue;
+        const auto bounds = monitor->logicalBox();
+        const auto unreserved = monitor->logicalBoxMinusReserved();
+        monitors.push_back({.name = monitor->m_name,
+                            .bounds = {bounds.x, bounds.y, bounds.w, bounds.h},
+                            .unreserved = {unreserved.x, unreserved.y, unreserved.w, unreserved.h}});
+    }
+
+    Hyprutils::OS::CFileDescriptor lifeline;
+    const auto                     placement = placeRecordingIndicator(recorded, monitors);
+    if (!placement)
+        return lifeline;
+    if (const auto result = launchRecordingIndicatorHelper(defaults, *placement, lifeline); !result.success)
+        notifyRecording("recording indicator failed: " + result.error, CHyprColor(1.0, 0.35, 0.25, 1.0), 5000);
+    return lifeline;
 }
 
 bool reapGsrRecordingIfExited() {
@@ -1403,8 +1428,7 @@ LaunchResult startGsrRecording(const RecordingRequest& request) {
     g_gsrRecording->defaults = request.defaults;
     scheduleGsrStopTimer(std::clamp<int>(static_cast<int>(request.defaults.recordMaxSeconds), 0, 24 * 60 * 60));
     scheduleGsrExitWatch();
-
-    notifyRecording("recording started: " + outputPath->string());
+    g_gsrRecording->indicatorLifeline = showRecordingIndicator(request.defaults, request.targetGeometry);
     return {.success = true};
 }
 
@@ -1423,6 +1447,7 @@ LaunchResult startRecordingFromRequestFile(const std::string& path) {
     auto request = decodeRecordingRequestJson(*requestJson);
     if (!request)
         return {.success = false, .error = "invalid recording request metadata"};
+    request->defaults.helper = plugin_config::string("helper");
 
     request->defaults.recordFormat = sanitizedRecordFormat(request->defaults.recordFormat);
     const bool imageAnimation = isImageAnimationRecordFormat(request->defaults.recordFormat);
@@ -1524,7 +1549,7 @@ LaunchResult startRecordingFromRequestFile(const std::string& path) {
         if (request->defaults.recordMaxSeconds >= 10)
             notifyRecording("apng recordings of 10s or longer can create very large files", CHyprColor(1.0, 0.72, 0.2, 1.0), 7000);
     }
-    notifyRecording("recording started: " + outputPath->string());
+    g_recording->indicatorLifeline = showRecordingIndicator(request->defaults, request->targetGeometry);
     return {.success = true};
 }
 

@@ -80,7 +80,7 @@ void installOverlayLayerRule() {
     ruleEngine()->unregisterRule(kOverlayLayerRuleName);
 
     SP<CLayerRule> rule = makeShared<CLayerRule>(kOverlayLayerRuleName);
-    rule->registerMatch(RULE_PROP_NAMESPACE, "^hyprcapture-ui$");
+    rule->registerMatch(RULE_PROP_NAMESPACE, "^hyprcapture-(ui|indicator)$");
     rule->addEffect(LAYER_RULE_EFFECT_NO_ANIM, "1");
     ruleEngine()->registerRule(SP<IRule>{rule});
 }

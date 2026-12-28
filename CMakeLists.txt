@@ -72,6 +72,7 @@ add_library(hyprcapture SHARED
   src/plugin/timing.cpp
   src/shared/config.cpp
   src/shared/protocol.cpp
+  src/shared/recording_indicator.cpp
 )
 
 target_include_directories(hyprcapture BEFORE PRIVATE src ${HYPRLAND_DERIVED_INCLUDE_DIRS} ${LUA_INCLUDE_DIRS})
@@ -83,6 +84,7 @@ add_executable(hyprcapture-ui
   src/ui/main.cpp
   src/ui/clipboard_utils.cpp
   src/ui/capture_overlay.cpp
+  src/ui/recording_indicator.cpp
   src/ui/result_thumbnail.cpp
   src/ui/watermark.cpp
   src/shared/config.cpp
@@ -103,6 +105,13 @@ if(BUILD_TESTING)
   )
   target_include_directories(hyprcapture-gsr-capture-test PRIVATE src)
   add_test(NAME hyprcapture-gsr-capture-test COMMAND hyprcapture-gsr-capture-test)
+
+  add_executable(hyprcapture-recording-indicator-test
+    tests/recording_indicator_test.cpp
+    src/shared/recording_indicator.cpp
+  )
+  target_include_directories(hyprcapture-recording-indicator-test PRIVATE src)
+  add_test(NAME hyprcapture-recording-indicator-test COMMAND hyprcapture-recording-indicator-test)
 
   add_executable(hyprcapture-config-test
     tests/config_test.cpp

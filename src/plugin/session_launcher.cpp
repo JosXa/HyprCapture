@@ -279,6 +279,68 @@ std::optional<int> configureSpawnFileDescriptorPolicy(SpawnFileActions& actions,
     return std::nullopt;
 }
 
+LaunchResult spawnHelper(std::vector<std::string> args, int stdinFd = -1) {
+    std::vector<char*> argv;
+    argv.reserve(args.size() + 1);
+    for (auto& arg : args)
+        argv.push_back(arg.data());
+    argv.push_back(nullptr);
+
+    auto childEnv = childEnvironment();
+    std::vector<char*> envp;
+    envp.reserve(childEnv.size() + 1);
+    for (auto& env : childEnv)
+        envp.push_back(env.data());
+    envp.push_back(nullptr);
+
+    auto execErrorPipe = makeExecErrorPipe();
+    if (!execErrorPipe)
+        return {.success = false, .error = std::string("pipe failed: ") + std::strerror(errno)};
+
+    SpawnFileActions fileActions;
+    if (const auto error = initSpawnFileActions(fileActions)) {
+        closeFd(execErrorPipe->read);
+        closeFd(execErrorPipe->write);
+        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
+    }
+
+    if (stdinFd >= 0) {
+        if (const int error = posix_spawn_file_actions_adddup2(&fileActions.value, stdinFd, STDIN_FILENO); error != 0) {
+            closeFd(execErrorPipe->read);
+            closeFd(execErrorPipe->write);
+            return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(error)};
+        }
+    }
+
+    SpawnAttributes attrs;
+    if (const auto error = initSpawnAttributes(attrs)) {
+        closeFd(execErrorPipe->read);
+        closeFd(execErrorPipe->write);
+        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
+    }
+
+    if (const auto error = configureSpawnFileDescriptorPolicy(fileActions, attrs)) {
+        closeFd(execErrorPipe->read);
+        closeFd(execErrorPipe->write);
+        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
+    }
+
+    pid_t     pid = -1;
+    const int spawnError = posix_spawn(&pid, argv[0], &fileActions.value, &attrs.value, argv.data(), envp.data());
+    closeFd(execErrorPipe->write);
+    if (spawnError != 0) {
+        closeFd(execErrorPipe->read);
+        return {.success = false, .error = std::string("exec failed: ") + std::strerror(spawnError)};
+    }
+
+    const auto execFailure = readExecFailure(execErrorPipe->read);
+    closeFd(execErrorPipe->read);
+    if (execFailure)
+        return {.success = false, .error = std::string("exec failed: ") + std::strerror(*execFailure)};
+
+    return {.success = true};
+}
+
 } // namespace
 
 LaunchResult launchHelper(const LaunchRequest& request) {
@@ -384,65 +446,10 @@ LaunchResult launchHelper(const LaunchRequest& request) {
         args.push_back(sessionJson);
     }
 
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (auto& arg : args)
-        argv.push_back(arg.data());
-    argv.push_back(nullptr);
-
-    auto childEnv = childEnvironment();
-    std::vector<char*> envp;
-    envp.reserve(childEnv.size() + 1);
-    for (auto& env : childEnv)
-        envp.push_back(env.data());
-    envp.push_back(nullptr);
-
-    auto execErrorPipe = makeExecErrorPipe();
-    if (!execErrorPipe) {
+    const auto result = spawnHelper(std::move(args));
+    if (!result.success)
         cleanupCompositorArtifacts(session);
-        return {.success = false, .error = std::string("pipe failed: ") + std::strerror(errno)};
-    }
-
-    SpawnFileActions fileActions;
-    if (const auto error = initSpawnFileActions(fileActions)) {
-        cleanupCompositorArtifacts(session);
-        closeFd(execErrorPipe->read);
-        closeFd(execErrorPipe->write);
-        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
-    }
-
-    SpawnAttributes attrs;
-    if (const auto error = initSpawnAttributes(attrs)) {
-        cleanupCompositorArtifacts(session);
-        closeFd(execErrorPipe->read);
-        closeFd(execErrorPipe->write);
-        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
-    }
-
-    if (const auto error = configureSpawnFileDescriptorPolicy(fileActions, attrs)) {
-        cleanupCompositorArtifacts(session);
-        closeFd(execErrorPipe->read);
-        closeFd(execErrorPipe->write);
-        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
-    }
-
-    pid_t     pid = -1;
-    const int spawnError = posix_spawn(&pid, argv[0], &fileActions.value, &attrs.value, argv.data(), envp.data());
-    closeFd(execErrorPipe->write);
-    if (spawnError != 0) {
-        cleanupCompositorArtifacts(session);
-        closeFd(execErrorPipe->read);
-        return {.success = false, .error = std::string("exec failed: ") + std::strerror(spawnError)};
-    }
-
-    const auto execFailure = readExecFailure(execErrorPipe->read);
-    closeFd(execErrorPipe->read);
-    if (execFailure) {
-        cleanupCompositorArtifacts(session);
-        return {.success = false, .error = std::string("exec failed: ") + std::strerror(*execFailure)};
-    }
-
-    return {.success = true};
+    return result;
 }
 
 LaunchResult launchRecordingResultHelper(const CaptureDefaults& defaults, const std::string& outputPath) {
@@ -466,57 +473,7 @@ LaunchResult launchRecordingResultHelper(const CaptureDefaults& defaults, const 
     args.push_back("--thumbnail-timeout-ms");
     args.push_back(std::to_string(defaults.thumbnailTimeoutMs));
 
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (auto& arg : args)
-        argv.push_back(arg.data());
-    argv.push_back(nullptr);
-
-    auto childEnv = childEnvironment();
-    std::vector<char*> envp;
-    envp.reserve(childEnv.size() + 1);
-    for (auto& env : childEnv)
-        envp.push_back(env.data());
-    envp.push_back(nullptr);
-
-    auto execErrorPipe = makeExecErrorPipe();
-    if (!execErrorPipe)
-        return {.success = false, .error = std::string("pipe failed: ") + std::strerror(errno)};
-
-    SpawnFileActions fileActions;
-    if (const auto error = initSpawnFileActions(fileActions)) {
-        closeFd(execErrorPipe->read);
-        closeFd(execErrorPipe->write);
-        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
-    }
-
-    SpawnAttributes attrs;
-    if (const auto error = initSpawnAttributes(attrs)) {
-        closeFd(execErrorPipe->read);
-        closeFd(execErrorPipe->write);
-        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
-    }
-
-    if (const auto error = configureSpawnFileDescriptorPolicy(fileActions, attrs)) {
-        closeFd(execErrorPipe->read);
-        closeFd(execErrorPipe->write);
-        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
-    }
-
-    pid_t     pid = -1;
-    const int spawnError = posix_spawn(&pid, argv[0], &fileActions.value, &attrs.value, argv.data(), envp.data());
-    closeFd(execErrorPipe->write);
-    if (spawnError != 0) {
-        closeFd(execErrorPipe->read);
-        return {.success = false, .error = std::string("exec failed: ") + std::strerror(spawnError)};
-    }
-
-    const auto execFailure = readExecFailure(execErrorPipe->read);
-    closeFd(execErrorPipe->read);
-    if (execFailure)
-        return {.success = false, .error = std::string("exec failed: ") + std::strerror(*execFailure)};
-
-    return {.success = true};
+    return spawnHelper(std::move(args));
 }
 
 LaunchResult launchRecordingTranscodeHelper(const CaptureDefaults& defaults,
@@ -550,57 +507,29 @@ LaunchResult launchRecordingTranscodeHelper(const CaptureDefaults& defaults,
     args.push_back("--thumbnail-timeout-ms");
     args.push_back(std::to_string(defaults.thumbnailTimeoutMs));
 
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (auto& arg : args)
-        argv.push_back(arg.data());
-    argv.push_back(nullptr);
+    return spawnHelper(std::move(args));
+}
 
-    auto childEnv = childEnvironment();
-    std::vector<char*> envp;
-    envp.reserve(childEnv.size() + 1);
-    for (auto& env : childEnv)
-        envp.push_back(env.data());
-    envp.push_back(nullptr);
+LaunchResult launchRecordingIndicatorHelper(const CaptureDefaults& defaults, const IndicatorPlacement& placement, Hyprutils::OS::CFileDescriptor& lifeline) {
+    const auto helper = firstRunnableHelper(defaults.helper);
+    if (!helper)
+        return {.success = false, .error = "no trusted hyprcapture-ui helper found"};
 
-    auto execErrorPipe = makeExecErrorPipe();
-    if (!execErrorPipe)
+    int fds[2] = {-1, -1};
+    if (pipe2(fds, O_CLOEXEC) != 0)
         return {.success = false, .error = std::string("pipe failed: ") + std::strerror(errno)};
+    const Hyprutils::OS::CFileDescriptor helperEnd{fds[0]};
+    Hyprutils::OS::CFileDescriptor       pluginEnd{fds[1]};
 
-    SpawnFileActions fileActions;
-    if (const auto error = initSpawnFileActions(fileActions)) {
-        closeFd(execErrorPipe->read);
-        closeFd(execErrorPipe->write);
-        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
-    }
-
-    SpawnAttributes attrs;
-    if (const auto error = initSpawnAttributes(attrs)) {
-        closeFd(execErrorPipe->read);
-        closeFd(execErrorPipe->write);
-        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
-    }
-
-    if (const auto error = configureSpawnFileDescriptorPolicy(fileActions, attrs)) {
-        closeFd(execErrorPipe->read);
-        closeFd(execErrorPipe->write);
-        return {.success = false, .error = std::string("spawn setup failed: ") + std::strerror(*error)};
-    }
-
-    pid_t     pid = -1;
-    const int spawnError = posix_spawn(&pid, argv[0], &fileActions.value, &attrs.value, argv.data(), envp.data());
-    closeFd(execErrorPipe->write);
-    if (spawnError != 0) {
-        closeFd(execErrorPipe->read);
-        return {.success = false, .error = std::string("exec failed: ") + std::strerror(spawnError)};
-    }
-
-    const auto execFailure = readExecFailure(execErrorPipe->read);
-    closeFd(execErrorPipe->read);
-    if (execFailure)
-        return {.success = false, .error = std::string("exec failed: ") + std::strerror(*execFailure)};
-
-    return {.success = true};
+    const auto result = spawnHelper({*helper,
+                                     "--recording-indicator",
+                                     placement.monitor,
+                                     "--recording-indicator-position",
+                                     std::to_string(placement.x) + "," + std::to_string(placement.y)},
+                                    helperEnd.get());
+    if (result.success)
+        lifeline = std::move(pluginEnd);
+    return result;
 }
 
 } // namespace hyprcapture
