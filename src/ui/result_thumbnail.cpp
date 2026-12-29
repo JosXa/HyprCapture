@@ -394,6 +394,11 @@ bool pathIsUnderDirectory(const QString& path, const QString& root) {
     return pathCanonical == rootCanonical || pathCanonical.startsWith(rootCanonical + QLatin1Char('/'));
 }
 
+bool canOpenInEasyshot(const QString& path) {
+    static const QStringList suffixes{"png", "jpg", "jpeg", "mp4", "webm", "mkv", "mov", "gif"};
+    return suffixes.contains(QFileInfo(path).suffix().toLower());
+}
+
 bool canDeleteThumbnailPath(const QString& path, const QString& deleteRoot) {
     const QFileInfo info(path);
     if (path.isEmpty())
@@ -577,9 +582,9 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
         if (!m_path.isEmpty() && openPath(m_path))
             close();
     });
-    if (!m_recording) {
-        addAction("Annotate", [this] {
-            if (!m_path.isEmpty() && annotatePath(m_path))
+    if (canOpenInEasyshot(m_path)) {
+        addAction(m_recording ? "Trim" : "Annotate", [this] {
+            if (openInEasyshot(m_path))
                 close();
         });
     }
@@ -644,7 +649,7 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
     m_swipeBackdrop->setGeometry(imageRect);
 
     m_image = new ThumbnailImage(thumbnailPixmap, m_recording ? kPlayIcon : kPencilIcon, m_recording, m_card);
-    m_image->setAccessibleName(m_recording ? QStringLiteral("Play recording") : QStringLiteral("Edit screenshot"));
+    m_image->setAccessibleName(m_recording ? QStringLiteral("Open recording") : QStringLiteral("Edit screenshot"));
     m_image->setGeometry(imageRect);
     m_transcodeOverlay = new TranscodeProgressOverlay(m_image);
     m_transcodeOverlay->setGeometry(m_image->rect());
@@ -762,7 +767,7 @@ void ResultThumbnail::mouseReleaseEvent(QMouseEvent* event) {
         return;
     if (event->button() != Qt::LeftButton || m_dragMoved || m_path.isEmpty())
         return;
-    if (m_recording ? openPath(m_path) : annotatePath(m_path))
+    if (canOpenInEasyshot(m_path) ? openInEasyshot(m_path) : openPath(m_path))
         close();
 }
 
@@ -820,7 +825,7 @@ bool ResultThumbnail::openPath(const QString& path) {
     return process.startDetached();
 }
 
-bool ResultThumbnail::annotatePath(const QString& path) {
+bool ResultThumbnail::openInEasyshot(const QString& path) {
     const QString canonical = QFileInfo(path).canonicalFilePath();
     if (canonical.isEmpty())
         return false;

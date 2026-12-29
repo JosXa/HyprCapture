@@ -207,7 +207,7 @@ Current recording output is a single file under `record_save_dir`. Fullscreen an
 
 The thumbnail appears next to the mouse pointer after capture when `show_thumbnail = true`. Recordings show their first frame. It closes after `thumbnail_timeout_ms`, on its close button, on <kbd>Esc</kbd> or <kbd>Ctrl</kbd>+<kbd>W</kbd> while the pointer is over it, or on `SIGTERM`. It takes keyboard focus only while the pointer is over it.
 
-- Left click opens the saved screenshot in [easyshot](https://github.com/mah3uz/easyshot) and a finished recording in its default app.
+- Left click opens the saved screenshot in the [easyshot](https://github.com/mah3uz/easyshot) editor and a finished recording in its trim viewer. Animated PNG recordings open in their default app.
 - **Copy path** copies the file path as text.
 - Drag starts a file drag for targets that accept image or video files.
 - Right click opens the thumbnail menu.
