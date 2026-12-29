@@ -3,12 +3,14 @@
 #include "shared/config.hpp"
 
 #include <QImage>
+#include <QLockFile>
 #include <QMainWindow>
 #include <QPoint>
 #include <QPointF>
 #include <QRect>
 #include <QString>
 #include <functional>
+#include <memory>
 #include <vector>
 
 class QButtonGroup;
@@ -33,6 +35,8 @@ class CaptureOverlay final : public QMainWindow {
 
   public:
     explicit CaptureOverlay(hyprcapture::CaptureDefaults defaults, bool quick, bool record, bool recordActive, QString sessionJson, QWidget* parent = nullptr);
+
+    void holdLockWhileVisible(std::unique_ptr<QLockFile> lock);
 
   protected:
     void showEvent(QShowEvent* event) override;
@@ -167,6 +171,7 @@ class CaptureOverlay final : public QMainWindow {
     bool                      m_dragging = false;
     bool                      m_finishing = false;
     bool                      m_fadeOutStarted = false;
+    std::unique_ptr<QLockFile> m_visibleLock;
     double                    m_overlayOpacity = 0.0;
     QPoint                    m_dragStart;
     QPoint                    m_dragEnd;

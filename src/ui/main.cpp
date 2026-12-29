@@ -19,6 +19,7 @@
 #include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLockFile>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPixmap>
@@ -46,6 +47,16 @@ constexpr int    MAX_THUMBNAIL_TIMEOUT_MS = 60 * 60 * 1000;
 constexpr int    MAX_RECORD_COUNTDOWN_SECONDS = 60;
 constexpr qint64 MAX_RECORD_REQUEST_BYTES = 64LL * 1024LL;
 constexpr int    APNG_TRANSCODE_FPS = 60;
+const QString    OVERLAY_LOCK_FILE = QStringLiteral("overlay.lock");
+
+void discardSessionFiles(const QString& sessionFile) {
+    if (!hyprcapture::ui::isPrivateRuntimePath(sessionFile))
+        return;
+    QDir       sessionDir = QFileInfo(sessionFile).absoluteDir();
+    const auto runtimeDir = QFileInfo(hyprcapture::ui::privateRuntimePath(OVERLAY_LOCK_FILE)).absoluteDir();
+    if (sessionDir != runtimeDir)
+        sessionDir.removeRecursively();
+}
 
 bool flagValue(const QCommandLineParser& parser, const QString& name, bool fallback) {
     const auto value = parser.value(name);
@@ -679,6 +690,13 @@ int main(int argc, char** argv) {
     if (hasArgument(argc, argv, "--recording-result"))
         return showRecordingResult(defaults, parser.value("recording-result"));
 
+    auto visibleLock = std::make_unique<QLockFile>(hyprcapture::ui::privateRuntimePath(OVERLAY_LOCK_FILE));
+    visibleLock->setStaleLockTime(0);
+    if (!visibleLock->tryLock(0) && visibleLock->error() == QLockFile::LockFailedError) {
+        discardSessionFiles(parser.value("session-json-file"));
+        return 0;
+    }
+
     QString sessionJson = parser.value("session-json");
     if (parser.isSet("session-json-file")) {
         const QString path = parser.value("session-json-file");
@@ -690,6 +708,7 @@ int main(int argc, char** argv) {
     }
 
     CaptureOverlay overlay(defaults, parser.isSet("quick"), parser.isSet("record"), parser.isSet("record-active"), sessionJson);
+    overlay.holdLockWhileVisible(std::move(visibleLock));
     overlay.show();
     overlay.activateWindow();
     overlay.raise();

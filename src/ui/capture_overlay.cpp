@@ -1921,6 +1921,8 @@ void CaptureOverlay::fadeOutThen(std::function<void()> finished) {
 
 void CaptureOverlay::showEvent(QShowEvent* event) {
     QMainWindow::showEvent(event);
+    if (m_visibleLock && !m_visibleLock->isLocked())
+        m_visibleLock->tryLock(0);
     for (auto* output : m_outputOverlays)
         output->show();
     if (!m_fadeOutStarted && m_overlayOpacity < 1.0)
@@ -1932,6 +1934,12 @@ void CaptureOverlay::hideEvent(QHideEvent* event) {
     for (auto* output : m_outputOverlays)
         output->hide();
     QMainWindow::hideEvent(event);
+    if (m_visibleLock)
+        m_visibleLock->unlock();
+}
+
+void CaptureOverlay::holdLockWhileVisible(std::unique_ptr<QLockFile> lock) {
+    m_visibleLock = std::move(lock);
 }
 
 void CaptureOverlay::update() {

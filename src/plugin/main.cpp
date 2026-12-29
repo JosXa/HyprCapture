@@ -97,11 +97,8 @@ hyprcapture::LaunchResult notifyOnFailure(hyprcapture::LaunchResult result) {
 
 hyprcapture::LaunchResult openCapture(const std::string& mode, bool quick, bool record) {
     const auto now = std::chrono::steady_clock::now();
-    if (g_lastCaptureDispatch.time_since_epoch().count() != 0 && now - g_lastCaptureDispatch < kMinDispatchInterval) {
-        const std::string error = "capture rate-limited";
-        HyprlandAPI::addNotification(g_pluginHandle, "[hyprcapture] " + error, CHyprColor(1.0, 0.2, 0.2, 1.0), 2500);
-        return failure(error);
-    }
+    if (g_lastCaptureDispatch.time_since_epoch().count() != 0 && now - g_lastCaptureDispatch < kMinDispatchInterval)
+        return {.success = true};
 
     auto defaults = readDefaults();
     if (quick && !defaults.allowQuick) {

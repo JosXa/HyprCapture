@@ -1367,17 +1367,18 @@ LaunchResult spawnGpuScreenRecorder(const RecordingRequest& request, const std::
     args.push_back("-c");
     args.push_back(gsrContainerFormat(request.defaults.recordFormat));
     args.push_back("-k");
-    args.push_back(gsrCodec(request.defaults.recordCodec, request.defaults.recordFormat));
+    const auto codec = gsrCodec(request.defaults.recordCodec, request.defaults.recordFormat);
+    args.push_back(codec);
     args.push_back("-f");
     args.push_back(std::to_string(fps));
     args.push_back("-cursor");
     args.push_back(request.defaults.includeCursor ? "yes" : "no");
-    std::vector<Rect> monitors;
+    std::vector<GsrMonitor> monitors;
     for (const auto& monitor : State::monitorState()->monitors()) {
         if (monitor)
-            monitors.push_back({monitor->m_position.x, monitor->m_position.y, monitor->m_size.x, monitor->m_size.y});
+            monitors.push_back({.bounds = {monitor->m_position.x, monitor->m_position.y, monitor->m_size.x, monitor->m_size.y}, .scale = monitor->m_scale});
     }
-    const auto captureArgs = gsrCaptureArguments(request.targetGeometry, monitors);
+    const auto captureArgs = gsrCaptureArguments(request.targetGeometry, monitors, codec);
     args.insert(args.end(), captureArgs.begin(), captureArgs.end());
     args.push_back("-o");
     args.push_back(outputPath.string());
