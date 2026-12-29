@@ -2,6 +2,7 @@
 #include "ui/capture_overlay.hpp"
 #include "ui/clipboard_utils.hpp"
 #include "ui/recording_indicator.hpp"
+#include "ui/recording_region.hpp"
 #include "ui/result_thumbnail.hpp"
 
 #include <LayerShellQt/Shell>
@@ -30,6 +31,7 @@
 #include <cmath>
 #include <memory>
 #include <utility>
+#include <vector>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -658,6 +660,14 @@ int main(int argc, char** argv) {
                                       boundedInt(parser.value("recording-transcode-duration-ms"), 1, 1, 24 * 60 * 60 * 1000));
 
     if (hasArgument(argc, argv, "--recording-indicator")) {
+        std::vector<std::unique_ptr<hyprcapture::ui::RecordingRegionFrame>> regionFrames;
+        if (const auto region = hyprcapture::ui::takeRecordingRegion()) {
+            for (auto* screen : QGuiApplication::screens())
+                regionFrames.push_back(std::make_unique<hyprcapture::ui::RecordingRegionFrame>(screen, *region));
+        }
+        for (const auto& frame : regionFrames)
+            frame->show();
+
         const QStringList  position = parser.value("recording-indicator-position").split(QLatin1Char(','));
         RecordingIndicator indicator(parser.value("recording-indicator"),
                                      QPoint(position.value(0).toInt(), position.value(1).toInt()),

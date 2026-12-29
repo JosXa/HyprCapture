@@ -21,6 +21,7 @@ struct ClipboardSnapshotData {
     QImage      image;
 };
 
+QString privateRuntimePath(const QString& fileName);
 QString runtimeFile(const QString& prefix, const QString& suffix);
 QString trustedSystemProgram(const QString& name);
 QProcessEnvironment trustedProcessEnvironment();

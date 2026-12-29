@@ -1,6 +1,7 @@
 #include "ui/capture_overlay.hpp"
 
 #include "ui/clipboard_utils.hpp"
+#include "ui/recording_region.hpp"
 #include "ui/result_thumbnail.hpp"
 #include "ui/watermark.hpp"
 #include "shared/protocol.hpp"
@@ -2431,15 +2432,23 @@ void CaptureOverlay::paintOverlay(QPainter& painter, const QRect& viewport) {
     painter.setOpacity(m_overlayOpacity);
 
     paintDesktop(painter, viewport);
-    painter.fillRect(viewport, QColor(0, 0, 0, 80));
 
     const bool fusionGesture = m_defaults.fushionMode && m_mode != hyprcapture::CaptureMode::Fullscreen;
     const QRect sel = normalizedSelection().intersected(regionCaptureBounds());
     const bool selectionVisible = m_dragging || (sel.width() > 4 && sel.height() > 4);
-    if ((m_mode == hyprcapture::CaptureMode::Region || fusionGesture) && selectionVisible) {
-        paintDesktop(painter, sel);
-        painter.setPen(QPen(QColor(255, 255, 255, 230), 2));
-        painter.drawRect(sel.adjusted(0, 0, -1, -1));
+    const bool regionSelectable = m_mode == hyprcapture::CaptureMode::Region || fusionGesture;
+    const bool recordingRegion = m_record && regionSelectable;
+    if (recordingRegion)
+        hyprcapture::ui::paintRecordingBackdrop(painter, viewport, selectionVisible ? sel : QRect{});
+    else
+        painter.fillRect(viewport, QColor(0, 0, 0, 80));
+
+    if (regionSelectable && selectionVisible) {
+        if (!recordingRegion) {
+            paintDesktop(painter, sel);
+            painter.setPen(QPen(QColor(255, 255, 255, 230), 2));
+            painter.drawRect(sel.adjusted(0, 0, -1, -1));
+        }
         if (pendingConfirmActive() && m_mode == hyprcapture::CaptureMode::Region && regionSelectionValid(sel)) {
             painter.setPen(QPen(QColor(30, 34, 38, 220), 1));
             painter.setBrush(QColor(255, 255, 255, 235));
@@ -3306,6 +3315,8 @@ QString CaptureOverlay::prepareRecordingRequest() {
                               .y = static_cast<double>(globalRect.y()),
                               .width = static_cast<double>(globalRect.width()),
                               .height = static_cast<double>(globalRect.height())};
+
+    hyprcapture::ui::saveRecordingRegion(m_mode == hyprcapture::CaptureMode::Region ? std::optional(globalRect) : std::nullopt);
 
     const QString requestPath = hyprcapture::ui::runtimeFile(QStringLiteral("record-request"), QStringLiteral(".json"));
     const std::string json = hyprcapture::encodeRecordingRequestJson(request);

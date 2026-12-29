@@ -85,6 +85,7 @@ add_executable(hyprcapture-ui
   src/ui/clipboard_utils.cpp
   src/ui/capture_overlay.cpp
   src/ui/recording_indicator.cpp
+  src/ui/recording_region.cpp
   src/ui/result_thumbnail.cpp
   src/ui/thumbnail_placement.cpp
   src/ui/watermark.cpp

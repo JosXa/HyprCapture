@@ -197,6 +197,8 @@ Use lowercase `s` for `SUPER + s`. In Lua config key strings, uppercase `S` mean
 
 Recording is toggled from the normal screenshot overlay toolbar. Click the record icon, choose an output format, then choose fullscreen, drag a region, or choose a window exactly like a screenshot. Fullscreen and region video recordings are handed to `gpu-screen-recorder`; GIF, APNG, WebP, and the default window backend use HyprCapture's compositor renderer. Window recordings also have an optional visible-region `gpu-screen-recorder` backend for normal video formats. `gpu-screen-recorder` captures through KMS, so when the target area covers an output that is not a DRM output, such as a nested Hyprland window, fullscreen and region recordings use the compositor renderer instead. If `gpu-screen-recorder` exits on its own, HyprCapture reports the recording as failed.
 
+While you select a region to record, only a faint backdrop covers the rest of the screen. The cutout and its border stay visible until the recording stops. Both lie outside the recorded area and let clicks through.
+
 While recording, a small indicator next to the recorded area shows the elapsed time; click it to stop. It always sits outside the recorded area, so it never appears in the video. When a recording covers every monitor there is no such place, so no indicator is shown.
 
 You can also stop an active recording with `record_toggle()`, or by opening the same overlay and clicking the checked record icon.

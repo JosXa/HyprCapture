@@ -407,17 +407,19 @@ bool snapshotImageValue(const QJsonObject& obj, QString& out) {
 
 } // namespace
 
+QString privateRuntimePath(const QString& fileName) {
+    const QString root = privateRuntimeRoot();
+    return root.isEmpty() ? QString{} : QDir(root).filePath(fileName);
+}
+
 QString runtimeFile(const QString& prefix, const QString& suffix) {
     static std::atomic_uint64_t counter{0};
-    const QString root = privateRuntimeRoot();
-    if (root.isEmpty())
-        return {};
-    return QDir(root).filePath(QStringLiteral("%1-%2-%3-%4%5")
-                                   .arg(prefix)
-                                   .arg(QCoreApplication::applicationPid())
-                                   .arg(QDateTime::currentMSecsSinceEpoch())
-                                   .arg(counter.fetch_add(1, std::memory_order_relaxed))
-                                   .arg(suffix));
+    return privateRuntimePath(QStringLiteral("%1-%2-%3-%4%5")
+                                  .arg(prefix)
+                                  .arg(QCoreApplication::applicationPid())
+                                  .arg(QDateTime::currentMSecsSinceEpoch())
+                                  .arg(counter.fetch_add(1, std::memory_order_relaxed))
+                                  .arg(suffix));
 }
 
 QString trustedSystemProgram(const QString& name) {
