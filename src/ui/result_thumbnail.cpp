@@ -5,6 +5,7 @@
 
 #include <LayerShellQt/Window>
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QContextMenuEvent>
@@ -21,6 +22,7 @@
 #include <QIcon>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -77,6 +79,7 @@ const QColor kSurface(20, 25, 36);
 const QColor kSurfaceEdge(255, 255, 255, 36);
 const QColor kImageBackdrop(12, 15, 23);
 const QColor kText(205, 214, 230);
+const QColor kDismissHover(66, 76, 100);
 const QColor kAccent(130, 170, 255);
 const QColor kConfirm(134, 220, 170);
 
@@ -342,6 +345,29 @@ class ThumbnailImage final : public QWidget {
     QVariantAnimation m_hoverAnimation;
 };
 
+class DismissButton final : public QAbstractButton {
+  public:
+    explicit DismissButton(QWidget* parent) : QAbstractButton(parent) {
+        setAccessibleName(QStringLiteral("Close"));
+        setFocusPolicy(Qt::NoFocus);
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover);
+        setFixedSize(kDismissSize, kDismissSize);
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(underMouse() ? kDismissHover : kSurface);
+        painter.drawEllipse(QRectF(rect()).adjusted(1.0, 1.0, -1.0, -1.0));
+        QRectF icon(0, 0, 14, 14);
+        icon.moveCenter(QRectF(rect()).center());
+        drawIcon(painter, kCloseIcon, icon, Qt::white);
+    }
+};
+
 namespace {
 
 QPointF wheelGestureDelta(QWheelEvent* event) {
@@ -502,7 +528,7 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
                                  bool recording,
                                  QWidget* parent)
     : QWidget(parent), m_path(std::move(path)), m_restoreClipboardPath(std::move(restoreClipboardPath)), m_deleteRoot(std::move(deleteRoot)), m_recording(recording) {
-    setWindowFlags(Qt::FramelessWindowHint | Qt::Tool | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus);
+    setWindowFlags(Qt::FramelessWindowHint | Qt::Tool | Qt::WindowStaysOnTopHint);
     setFocusPolicy(Qt::NoFocus);
     setObjectName("thumbnail");
     setAttribute(Qt::WA_TranslucentBackground);
@@ -515,12 +541,10 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
         #thumbnailCopyPath:hover { color: white; background: rgba(255,255,255,32); }
         #thumbnailCopyPath:pressed { background: rgba(255,255,255,20); }
         #thumbnailCopyPath[copied="true"] { color: %4; }
-        #thumbnailDismiss { background: rgba(12,15,23,200); border: 1px solid rgba(255,255,255,50); border-radius: %5px; }
-        #thumbnailDismiss:hover { background: rgb(66,76,100); border-color: rgba(255,255,255,110); }
         #thumbnailMenu, #thumbnailOpenWithMenu { background: %2; border: 1px solid rgba(255,255,255,36); border-radius: 12px; }
         #thumbnailMenu QPushButton, #thumbnailOpenWithMenu QPushButton { color: %1; background: transparent; padding: 7px 10px; border: none; border-radius: 7px; text-align: left; }
         #thumbnailMenu QPushButton:hover, #thumbnailOpenWithMenu QPushButton:hover { color: white; background: rgba(255,255,255,28); }
-    )").arg(kText.name(), kSurface.name()).arg(kImageRadius).arg(kConfirm.name()).arg(kDismissSize / 2));
+    )").arg(kText.name(), kSurface.name()).arg(kImageRadius).arg(kConfirm.name()));
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(kCardShadow, kCardShadow, kCardShadow, kCardShadow);
@@ -627,16 +651,9 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
     m_transcodeOverlay->hide();
     m_imageOrigin = m_image->pos();
 
-    const qreal devicePixelRatio = targetScreen->devicePixelRatio();
-    auto* dismissButton = new QPushButton(m_card);
-    dismissButton->setObjectName("thumbnailDismiss");
-    dismissButton->setAccessibleName(QStringLiteral("Close"));
-    dismissButton->setFocusPolicy(Qt::NoFocus);
-    dismissButton->setCursor(Qt::PointingHandCursor);
-    dismissButton->setIcon(buttonIcon(kCloseIcon, 14, Qt::white, devicePixelRatio));
-    dismissButton->setIconSize(QSize(14, 14));
-    dismissButton->setGeometry(m_card->contentRect().right() - kDismissSize - 5, m_card->contentRect().top() + 6, kDismissSize, kDismissSize);
-    connect(dismissButton, &QPushButton::clicked, this, &QWidget::close);
+    auto* dismissButton = new DismissButton(m_card);
+    dismissButton->move(m_card->contentRect().right() - kDismissSize - 5, m_card->contentRect().top() + 6);
+    connect(dismissButton, &QAbstractButton::clicked, this, &QWidget::close);
 
     m_copyPathButton = new QPushButton(m_card);
     m_copyPathButton->setObjectName("thumbnailCopyPath");
@@ -1002,12 +1019,27 @@ void ResultThumbnail::startFileDrag() {
 
 void ResultThumbnail::enterEvent(QEnterEvent*) {
     m_closeTimer.stop();
+    setKeyboardEnabled(true);
 }
 
 void ResultThumbnail::leaveEvent(QEvent*) {
     m_image->setHovered(false);
+    setKeyboardEnabled(false);
     if (m_closeTimer.interval() > 0)
         m_closeTimer.start();
+}
+
+void ResultThumbnail::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Escape || (event->key() == Qt::Key_W && event->modifiers() == Qt::ControlModifier))
+        close();
+    else
+        event->ignore();
+}
+
+void ResultThumbnail::setKeyboardEnabled(bool enabled) {
+    if (auto* layerWindow = LayerShellQt::Window::get(windowHandle()))
+        layerWindow->setKeyboardInteractivity(enabled ? LayerShellQt::Window::KeyboardInteractivityOnDemand : LayerShellQt::Window::KeyboardInteractivityNone);
+    update();
 }
 
 void ResultThumbnail::setTranscodeProgress(double progress) {

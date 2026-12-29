@@ -37,6 +37,7 @@ class ResultThumbnail final : public QWidget {
     void wheelEvent(QWheelEvent* event) override;
     void enterEvent(QEnterEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
 
   private:
     enum class SwipeAction { Close, Delete };
@@ -49,6 +50,7 @@ class ResultThumbnail final : public QWidget {
     void setMenuVisible(bool visible);
     void applyLayerSize();
     void updateInputRegion();
+    void setKeyboardEnabled(bool enabled);
     void showPathCopied(bool copied);
     void startFileDrag();
     void updateSwipeVisual();
