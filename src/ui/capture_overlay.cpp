@@ -1508,7 +1508,8 @@ CaptureOverlay::CaptureOverlay(hyprcapture::CaptureDefaults defaults, bool quick
         layerWindow->setAnchors(LayerShellQt::Window::Anchors{LayerShellQt::Window::AnchorTop} | LayerShellQt::Window::AnchorBottom |
                                 LayerShellQt::Window::AnchorLeft | LayerShellQt::Window::AnchorRight);
         layerWindow->setExclusiveZone(-1);
-        layerWindow->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
+        layerWindow->setKeyboardInteractivity(m_quick ? LayerShellQt::Window::KeyboardInteractivityOnDemand
+                                                      : LayerShellQt::Window::KeyboardInteractivityExclusive);
         layerWindow->setActivateOnShow(true);
         layerWindow->setDesiredSize(QSize(0, 0));
     }
