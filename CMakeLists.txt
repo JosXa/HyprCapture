@@ -87,7 +87,6 @@ add_executable(hyprcapture-ui
   src/ui/recording_indicator.cpp
   src/ui/recording_region.cpp
   src/ui/result_thumbnail.cpp
-  src/ui/thumbnail_placement.cpp
   src/ui/watermark.cpp
   src/shared/config.cpp
   src/shared/protocol.cpp
@@ -114,14 +113,6 @@ if(BUILD_TESTING)
   )
   target_include_directories(hyprcapture-recording-indicator-test PRIVATE src)
   add_test(NAME hyprcapture-recording-indicator-test COMMAND hyprcapture-recording-indicator-test)
-
-  add_executable(hyprcapture-thumbnail-placement-test
-    tests/thumbnail_placement_test.cpp
-    src/ui/thumbnail_placement.cpp
-  )
-  target_include_directories(hyprcapture-thumbnail-placement-test PRIVATE src)
-  target_link_libraries(hyprcapture-thumbnail-placement-test PRIVATE Qt6::Core)
-  add_test(NAME hyprcapture-thumbnail-placement-test COMMAND hyprcapture-thumbnail-placement-test)
 
   add_executable(hyprcapture-config-test
     tests/config_test.cpp

@@ -1,7 +1,6 @@
 #include "ui/result_thumbnail.hpp"
 
 #include "ui/clipboard_utils.hpp"
-#include "ui/thumbnail_placement.hpp"
 
 #include <LayerShellQt/Window>
 
@@ -63,9 +62,9 @@ constexpr int kThumbnailMaxWidth = 340;
 constexpr int kThumbnailMaxHeight = 220;
 constexpr int kThumbnailMinWidth = 180;
 constexpr int kThumbnailMinHeight = 64;
-constexpr int kCardPadding = 6;
+constexpr int kCardPadding = 2;
 constexpr int kCardActionHeight = 32;
-constexpr int kCardRadius = 14;
+constexpr int kCardRadius = 10;
 constexpr int kImageRadius = kCardRadius - kCardPadding;
 constexpr int kCardShadow = 16;
 constexpr int kDismissSize = 26;
@@ -676,13 +675,10 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
     m_copyFeedbackTimer.setSingleShot(true);
     connect(&m_copyFeedbackTimer, &QTimer::timeout, this, [this] { showPathCopied(false); });
 
-    const auto placement = hyprcapture::ui::placeThumbnail(pointer - targetScreen->geometry().topLeft(), targetScreen->size(), m_card->size());
-    const Qt::Alignment horizontal = placement.anchorRight ? Qt::AlignRight : Qt::AlignLeft;
-    const Qt::Alignment vertical = placement.anchorBottom ? Qt::AlignBottom : Qt::AlignTop;
-    shellLayout->addWidget(m_menuPanel, 0, vertical);
-    shellLayout->insertWidget(placement.anchorRight ? 0 : 1, m_openWithPanel, 0, vertical);
-    layout->addWidget(m_card, 0, horizontal);
-    layout->insertWidget(placement.anchorBottom ? 0 : 1, m_menuShell, 0, horizontal);
+    shellLayout->addWidget(m_openWithPanel, 0, Qt::AlignBottom);
+    shellLayout->addWidget(m_menuPanel, 0, Qt::AlignBottom);
+    layout->addWidget(m_menuShell, 0, Qt::AlignRight);
+    layout->addWidget(m_card, 0, Qt::AlignRight);
 
     adjustSize();
     winId();
@@ -691,10 +687,7 @@ ResultThumbnail::ResultThumbnail(const QPixmap& pixmap,
         layerWindow->setScreen(targetScreen);
         layerWindow->setScope("hyprcapture-thumbnail");
         layerWindow->setLayer(LayerShellQt::Window::LayerOverlay);
-        layerWindow->setAnchors(LayerShellQt::Window::Anchors{placement.anchorRight ? LayerShellQt::Window::AnchorRight : LayerShellQt::Window::AnchorLeft} |
-                                (placement.anchorBottom ? LayerShellQt::Window::AnchorBottom : LayerShellQt::Window::AnchorTop));
-        const QMargins shadow(placement.anchorRight ? 0 : kCardShadow, placement.anchorBottom ? 0 : kCardShadow, placement.anchorRight ? kCardShadow : 0, placement.anchorBottom ? kCardShadow : 0);
-        layerWindow->setMargins(placement.margins - shadow);
+        layerWindow->setAnchors(LayerShellQt::Window::Anchors{LayerShellQt::Window::AnchorRight} | LayerShellQt::Window::AnchorBottom);
         layerWindow->setExclusiveZone(-1);
         layerWindow->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
         layerWindow->setActivateOnShow(false);
